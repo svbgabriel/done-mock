@@ -80,16 +80,16 @@ docker run -p 8000:8000 -e DB_DRIVER=memory done-mock
 
 #### Multi-Architecture Support
 
-The Dockerfile supports both `linux/amd64` (x86_64) and `linux/arm64` (aarch64) architectures. The builder image is selected based on the target architecture via the `TARGET_ARCH` argument.
+The Dockerfile supports both `linux/amd64` (x86_64) and `linux/arm64` (aarch64) architectures. The builder runs natively on the host and cross-compiles for the platform given by `--platform` (default: the host architecture).
 
 Build for a specific architecture:
 
 ```bash
-# Build for AMD64 (default)
-docker build --build-arg TARGET_ARCH=x86_64 -t done-mock .
+# Build for AMD64
+docker build --platform linux/amd64 -t done-mock .
 
 # Build for ARM64
-docker build --build-arg TARGET_ARCH=aarch64 -t done-mock-arm64 .
+docker build --platform linux/arm64 -t done-mock-arm64 .
 ```
 
 Build a multi-arch manifest (requires Docker Buildx):

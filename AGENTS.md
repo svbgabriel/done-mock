@@ -307,19 +307,20 @@ The Docker image builds with all default features. A minimal image can be built 
 
 ### Multi-Architecture Support
 
-Both Dockerfiles support `linux/amd64` (x86_64) and `linux/arm64` (aarch64) via the `TARGET_ARCH` build argument:
+Both Dockerfiles support `linux/amd64` (x86_64) and `linux/arm64` (aarch64) via `--platform` (default: the host architecture):
 
-- The builder image `ghcr.io/rust-cross/rust-musl-cross:${TARGET_ARCH}-musl` is selected based on the target architecture.
-- The production stage copies the binary from `target/${TARGET_ARCH}-unknown-linux-musl/release/`.
+- The builder stage (`builder-amd64` or `builder-arm64`) is selected from `TARGETARCH`, which BuildKit sets from `--platform`.
+- The builder always runs on the host platform (`--platform=$BUILDPLATFORM`) and cross-compiles, so no QEMU emulation is needed.
+- The builder moves the stripped binary to `/home/rust/src/done-mock`, from where the production stage copies it.
 
 Build for a specific architecture:
 
 ```bash
-# AMD64 (default)
-docker build --build-arg TARGET_ARCH=x86_64 -t done-mock .
+# AMD64
+docker build --platform linux/amd64 -t done-mock .
 
 # ARM64
-docker build --build-arg TARGET_ARCH=aarch64 -t done-mock-arm64 .
+docker build --platform linux/arm64 -t done-mock-arm64 .
 ```
 
 Build a multi-arch manifest with Buildx:
@@ -466,8 +467,8 @@ pub fn find_best_match(index: &MockIndex, req: &MockRequest) -> MatchResult {
 
 The project uses a **Docker multi-stage build** that produces a **statically linked binary** supporting multiple architectures:
 
-- **Multi-arch support**: Both `linux/amd64` (x86_64) and `linux/arm64` (aarch64) are supported via the `TARGET_ARCH` build argument (default: `x86_64`).
-- **Builder stage**: `ghcr.io/rust-cross/rust-musl-cross:${TARGET_ARCH}-musl` — pre-configured image with musl toolchain for the target architecture. Works on any host architecture (including M Macs via QEMU). The target is set as the default, so `cargo build --release` automatically compiles for musl.
+- **Multi-arch support**: Both `linux/amd64` (x86_64) and `linux/arm64` (aarch64) are supported via `--platform` (default: the host architecture).
+- **Builder stage**: `ghcr.io/rust-cross/rust-musl-cross:{x86_64,aarch64}-musl` — pre-configured image with musl toolchain for the target architecture. Runs natively on amd64 and arm64 hosts (including M Macs) and cross-compiles, without QEMU. The target is set as the default, so `cargo build --release` automatically compiles for musl.
 - **Build command**: `cargo build --release --locked` produces a fully static binary with no dynamic library dependencies.
 - **Binary stripping**: `musl-strip` reduces the binary size after building.
 - **Production stage**: `gcr.io/distroless/static-debian13:nonroot` — the `static` variant is designed for statically linked binaries; it has a smaller attack surface and does not include the C standard library.
@@ -476,11 +477,11 @@ The project uses a **Docker multi-stage build** that produces a **statically lin
 Build the image locally with:
 
 ```bash
-# Build for AMD64 (default)
-docker build -t done-mock .
+# Build for AMD64
+docker build --platform linux/amd64 -t done-mock .
 
 # Build for ARM64
-docker build --build-arg TARGET_ARCH=aarch64 -t done-mock-arm64 .
+docker build --platform linux/arm64 -t done-mock-arm64 .
 
 # Build multi-arch manifest (requires Buildx)
 docker buildx build --platform linux/amd64,linux/arm64 -t done-mock --push .
@@ -493,16 +494,16 @@ The `Dockerfile.minimal` produces a **lightweight image** compiled with `--no-de
 - Uses the same multi-arch musl-cross builder stage as the main Dockerfile.
 - Builds with `cargo build --release --locked --no-default-features`.
 - Does not include the `ui/` directory in the final image (no static assets needed).
-- Supports the same `TARGET_ARCH` argument for ARM64 builds.
+- Supports the same `--platform` values.
 
 Build the minimal image locally with:
 
 ```bash
-# Build for AMD64 (default)
-docker build -f Dockerfile.minimal -t done-mock-minimal .
+# Build for AMD64
+docker build -f Dockerfile.minimal --platform linux/amd64 -t done-mock-minimal .
 
 # Build for ARM64
-docker build -f Dockerfile.minimal --build-arg TARGET_ARCH=aarch64 -t done-mock-minimal-arm64 .
+docker build -f Dockerfile.minimal --platform linux/arm64 -t done-mock-minimal-arm64 .
 ```
 
 ### docker-compose.yml
@@ -521,12 +522,12 @@ The CI workflow (`.github/workflows/rust.yml`) runs on every push and pull reque
    - `cargo fmt --check` — validates formatting
    - `cargo clippy -- -D warnings` — validates lints
    - `cargo test` — runs all tests
-2. **docker-build** job — builds the full Docker image to verify the musl cross-compilation pipeline end-to-end
-3. **docker-build-minimal** job — builds the minimal Docker image (`--no-default-features`) for testcontainers
+2. **docker-build** job — builds the full Docker image for arm64 to verify the musl cross-compilation pipeline end-to-end
+3. **docker-build-minimal** job — builds the minimal Docker image (`--no-default-features`) for arm64
 
-The verify job does not target the musl cross-compilation — it only checks the standard Rust toolchain. The docker-build jobs validate that both Dockerfiles produce working images.
+The verify job does not target the musl cross-compilation — it only checks the standard Rust toolchain. The docker-build jobs cover them on arm64.
 
-The publish workflow (`.github/workflows/docker-publish.yml`) runs on version tags (`*.*.*`) and manual dispatch. It builds and pushes both the full Docker image and the minimal image (`-minimal` suffix) to GitHub Container Registry (GHCR).
+The publish workflow (`.github/workflows/docker-publish.yml`) runs on version tags (`*.*.*`) and manual dispatch. It builds and pushes both the full Docker image and the minimal image (`-minimal` suffix) as multi-arch manifests (amd64 and arm64) to GitHub Container Registry (GHCR).
 
 ---
 

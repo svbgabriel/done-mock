@@ -1,7 +1,14 @@
 # Build stage - statically linked binary via musl-cross
 # Supports linux/amd64 (x86_64) and linux/arm64 (aarch64)
-ARG TARGET_ARCH=x86_64
-FROM ghcr.io/rust-cross/rust-musl-cross:${TARGET_ARCH}-musl AS builder
+# The builder runs on the host platform and cross-compiles, avoiding slow QEMU emulation
+ARG TARGETARCH
+FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/rust-musl-cross:x86_64-musl AS builder-amd64
+ENV TARGET_ARCH=x86_64
+
+FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/rust-musl-cross:aarch64-musl AS builder-arm64
+ENV TARGET_ARCH=aarch64
+
+FROM builder-${TARGETARCH} AS builder
 WORKDIR /home/rust/src
 
 # Copy manifest files first for dependency caching
@@ -17,15 +24,14 @@ COPY ui/ ./ui/
 # Build static binary (target is pre-configured in the image)
 RUN cargo build --release --locked
 
-# Strip binary to reduce size
-ARG TARGET_ARCH
-RUN musl-strip target/${TARGET_ARCH}-unknown-linux-musl/release/done-mock
+# Strip binary to reduce size, and move it to an architecture-independent path
+RUN musl-strip target/${TARGET_ARCH}-unknown-linux-musl/release/done-mock \
+    && mv target/${TARGET_ARCH}-unknown-linux-musl/release/done-mock ./done-mock
 
 # Production stage - static distroless (no C standard library needed)
 FROM gcr.io/distroless/static-debian13:nonroot
 WORKDIR /app
-ARG TARGET_ARCH
-COPY --chown=nonroot:nonroot --from=builder /home/rust/src/target/${TARGET_ARCH}-unknown-linux-musl/release/done-mock ./done-mock
+COPY --chown=nonroot:nonroot --from=builder /home/rust/src/done-mock ./done-mock
 COPY --chown=nonroot:nonroot --from=builder /home/rust/src/ui ./ui
 EXPOSE 8000
 ENTRYPOINT ["./done-mock"]
