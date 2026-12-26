@@ -218,6 +218,7 @@ async fn run_js_script(
         Ok(resp)
     })
     .await
+    .map_err(|e| format!("Script error: {}", e))?
 }
 
 #[cfg(test)]
